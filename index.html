@@ -126,7 +126,7 @@ body{background:radial-gradient(ellipse at 50% -22%,#2b1b3b 0,transparent 48%),v
 <g stroke="#9564C4" stroke-width="2" opacity=".6"><path d="M225 90C242 106 250 124 250 145"/><path d="M25 650C42 635 51 617 54 598"/></g>
 </svg></div>
 <main class="shell">
-<header class="topbar"><button class="brand" type="button" onclick="goHome()" aria-label="На главную"><span class="brand-mark"><img src="./favicon.png?v=5" alt=""></span><span>AWAKE UP!</span></button><div class="top-note">Внутреннее пространство группы</div></header>
+<header class="topbar"><button class="brand" type="button" onclick="goHome()" aria-label="На главную"><span class="brand-mark"><img src="./favicon.png?v=5" alt=""></span><span>AWAKE UP!</span></button><div class="top-note" id="syncStatus">Подключение к общей базе…</div></header>
 <section id="home">
 <div class="hero"><div class="hero-content"><div class="hero-kicker">Музыка · люди · движение</div><h1>AWAKE UP!</h1><p>Рабочее пространство группы</p></div></div>
 <div class="section-head"><div><div class="eyebrow">Планируем вместе</div><h2>Расписание</h2></div><button class="text-btn" onclick="openPage('schedule')">Все события ↗</button></div>
@@ -144,10 +144,67 @@ body{background:radial-gradient(ellipse at 50% -22%,#2b1b3b 0,transparent 48%),v
 <footer class="footer"><span>AWAKE UP! · INTERNAL SPACE</span><span>Сделано для группы</span></footer>
 </main>
 <div class="modal" id="modal"><form class="dialog" id="modalForm"><h3 id="modalTitle">Добавить</h3><div id="modalFields"></div><div class="dialog-actions"><button type="button" class="secondary" onclick="closeModal()">Отмена</button><button class="primary" type="submit">Сохранить</button></div></form></div><div class="toast" id="toast"></div>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore-compat.js"></script>
 <script>
+const firebaseConfig = {
+  apiKey: "AIzaSyCUiz6jtAQcc_OsXKZv9QfYx0KziWSzCPc",
+  authDomain: "awake-up-6bcba.firebaseapp.com",
+  projectId: "awake-up-6bcba",
+  storageBucket: "awake-up-6bcba.firebasestorage.app",
+  messagingSenderId: "41202533978",
+  appId: "1:41202533978:web:ff7201775f76744228fa63"
+};
+let cloudDb = null;
+let cloudDoc = null;
+let cloudWriteTimer = null;
+try {
+  firebase.initializeApp(firebaseConfig);
+  cloudDb = firebase.firestore();
+  cloudDoc = cloudDb.collection('shared').doc('appData');
+} catch (error) {
+  console.error('Firebase initialization error:', error);
+}
 const saved=(()=>{try{return JSON.parse(localStorage.getItem('awakeUpDemo')||'{}')}catch{return {}}})();const data={events:saved.events||[],tracks:saved.tracks||[],playlists:saved.playlists||[],tabs:saved.tabs||[]};let mode='';let toastTimer;
+function setSyncStatus(message){const el=document.getElementById('syncStatus');if(el)el.textContent=message}
+function saveCloud(){
+  try{localStorage.setItem('awakeUpDemo',JSON.stringify(data))}catch{}
+  if(!cloudDoc){setSyncStatus('Нет подключения к базе');return}
+  clearTimeout(cloudWriteTimer);
+  cloudWriteTimer=setTimeout(()=>{
+    cloudDoc.set({
+      events:data.events,
+      tracks:data.tracks,
+      playlists:data.playlists,
+      tabs:data.tabs,
+      updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+    }).then(()=>setSyncStatus('Общая база синхронизирована'))
+      .catch(error=>{console.error('Cloud save error:',error);setSyncStatus('Ошибка синхронизации')});
+  },300);
+}
+function startCloudSync(){
+  if(!cloudDoc){setSyncStatus('Нет подключения к базе');return}
+  setSyncStatus('Подключение к общей базе…');
+  cloudDoc.onSnapshot(snapshot=>{
+    if(snapshot.exists){
+      const remote=snapshot.data()||{};
+      data.events=Array.isArray(remote.events)?remote.events:[];
+      data.tracks=Array.isArray(remote.tracks)?remote.tracks:[];
+      data.playlists=Array.isArray(remote.playlists)?remote.playlists:[];
+      data.tabs=Array.isArray(remote.tabs)?remote.tabs:[];
+      try{localStorage.setItem('awakeUpDemo',JSON.stringify(data))}catch{}
+      render();
+    }else{
+      saveCloud();
+    }
+    setSyncStatus('Общая база синхронизирована');
+  },error=>{
+    console.error('Cloud sync error:',error);
+    setSyncStatus('Ошибка синхронизации — проверьте доступ к базе');
+  });
+}
 function openPage(id){document.getElementById('home').style.display='none';document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(id).classList.add('active');history.replaceState(null,'','#'+id);render()}
-function goHome(){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('home').style.display='block';history.replaceState(null,'',location.pathname);render();window.scrollTo({top:0,behavior:'smooth'})}
+function goHome(){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('home').style.display='block';history.replaceState(null,'',location.pathname);render();startCloudSync();window.scrollTo({top:0,behavior:'smooth'})}
 function toast(s){const t=document.getElementById('toast');t.textContent=s;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600)}
 function closeModal(){document.getElementById('modal').classList.remove('open');document.querySelectorAll('.time-picker.open').forEach(x=>x.classList.remove('open'))}
 function showModal(title,fields,kind){mode=kind;document.getElementById('modalTitle').textContent=title;document.getElementById('modalFields').innerHTML=fields;document.getElementById('modal').classList.add('open')}
@@ -159,8 +216,8 @@ function chooseEventType(btn){const box=btn.closest('.type-picker');box.querySel
 function eventModal(){showModal('Новое событие', `${eventTypeField()}<div class="field"><label>Название</label><input name="title" required placeholder="Например, вечерняя репетиция"></div><div class="field"><label>Дата</label><input name="date" type="date" required></div>${timeField('startTime','Начало')}${timeField('endTime','Конец')}`,'event')}
 function tabModal(){if(!data.tracks.length){toast('Сначала добавьте песни в трек-лист');return}const options=data.tracks.map((x,i)=>'<option value="'+i+'">'+esc(x.artist?x.artist+' — ':'')+esc(x.title)+'</option>').join('');showModal('Добавить табы','<div class="field"><label>Песня из трек-листа</label><select name="trackIndex" required>'+options+'</select></div><div class="field"><label>Ссылка на Songsterr</label><input name="url" type="url" required placeholder="https://www.songsterr.com/..."></div>','tab')}
 function simpleModal(kind){if(kind==='track')showModal('Добавить песню','<div class="field"><label>Название песни</label><input name="title" required placeholder="Название"></div><div class="field"><label>Исполнитель (необязательно)</label><input name="artist" placeholder="Исполнитель"></div>',kind);else showModal('Добавить плейлист','<div class="field"><label>Название</label><input name="title" required placeholder="Например, Наш плейлист"></div><div class="field"><label>Ссылка</label><input name="url" type="url" required placeholder="https://"></div>',kind)}
-document.getElementById('modalForm').addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));if(mode==='event')data.events.push(f);if(mode==='track')data.tracks.push(f);if(mode==='playlist')data.playlists.push(f);if(mode==='tab'){const song=data.tracks[Number(f.trackIndex)];if(!song){toast('Выберите песню из трек-листа');return}let url;try{url=new URL(f.url)}catch{toast('Проверьте ссылку');return}if(url.protocol!=='https:'&&url.protocol!=='http:'){toast('Укажите корректную ссылку');return}data.tabs.push({title:song.title,artist:song.artist||'',url:url.href})}closeModal();e.target.reset();render();toast('Добавлено в демонстрационный список')});
-function removeItem(type,i){data[type].splice(i,1);render();toast('Элемент удалён')}
+document.getElementById('modalForm').addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));if(mode==='event')data.events.push(f);if(mode==='track')data.tracks.push(f);if(mode==='playlist')data.playlists.push(f);if(mode==='tab'){const song=data.tracks[Number(f.trackIndex)];if(!song){toast('Выберите песню из трек-листа');return}let url;try{url=new URL(f.url)}catch{toast('Проверьте ссылку');return}if(url.protocol!=='https:'&&url.protocol!=='http:'){toast('Укажите корректную ссылку');return}data.tabs.push({title:song.title,artist:song.artist||'',url:url.href})}closeModal();e.target.reset();saveCloud();render();toast('Добавлено')});
+function removeItem(type,i){data[type].splice(i,1);saveCloud();render();toast('Элемент удалён')}
 function fmtDate(s){if(!s)return '';return new Date(s+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}
 function eventTime(x){return [x.startTime,x.endTime].filter(Boolean).join('–')||x.time||''}
 function render(){try{localStorage.setItem('awakeUpDemo',JSON.stringify(data))}catch{}const ev=[...data.events].sort((a,b)=>a.date.localeCompare(b.date));const future=ev.filter(x=>x.date>=new Date().toISOString().slice(0,10));const next=future[0];document.getElementById('nextType').textContent=next?next.type:'Ближайшее событие';document.getElementById('nextTitle').textContent=next?next.title:'Пока нет событий';document.getElementById('nextMeta').textContent=next?[fmtDate(next.date),eventTime(next)].filter(Boolean).join(' · '):'Добавьте первую репетицию или концерт';document.getElementById('upcoming').innerHTML=future.slice(0,3).map(x=>'<div class="event-row"><div><strong>'+esc(x.title)+'</strong><small>'+esc(fmtDate(x.date))+(eventTime(x)?' · '+esc(eventTime(x)):'')+'</small></div><span class="tag">'+esc(x.type)+'</span></div>').join('')||'<div class="empty">Предстоящих событий пока нет</div>';document.getElementById('eventList').innerHTML=ev.map((x,i)=>'<div class="item"><div><span class="tag">'+esc(x.type)+'</span><strong>'+esc(x.title)+'</strong><small>'+esc([fmtDate(x.date),eventTime(x)].filter(Boolean).join(' · '))+'</small></div><div class="item-actions"><button onclick="removeItem(\'events\','+i+')">Удалить</button></div></div>').join('')||'<div class="empty">Пока нет событий. Добавьте первую репетицию или концерт.</div>';document.getElementById('trackList').innerHTML=data.tracks.map((x,i)=>'<div class="item"><div><strong>'+esc(x.title)+'</strong><small>'+esc(x.artist||'')+'</small></div><div class="item-actions"><button onclick="removeItem(\'tracks\','+i+')">Удалить</button></div></div>').join('')||'<div class="empty">Трек-лист пока пуст.</div>';document.getElementById('tabList').innerHTML=data.tabs.map((x,i)=>'<div class="item"><a class="tab-open" href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex:1;min-width:0;text-decoration:none;color:inherit"><div><strong>'+esc(x.title)+'</strong><small>'+esc(x.artist||'')+' · Songsterr</small></div><span class="arrow">↗</span></a><div class="item-actions"><button onclick="removeItem(\'tabs\','+i+')">Удалить</button></div></div>').join('')||'<div class="empty">Здесь появятся ссылки на табы. Нажмите «Добавить табы».</div>';document.getElementById('playlistList').innerHTML=data.playlists.map((x,i)=>'<div class="item"><div><strong>'+esc(x.title)+'</strong><small>'+esc(x.url)+'</small></div><div class="item-actions"><button onclick="window.open(\''+encodeURI(x.url)+'\',\'_blank\',\'noopener\')">Открыть ↗</button><button onclick="removeItem(\'playlists\','+i+')">Удалить</button></div></div>').join('')||'<div class="empty">Добавьте ссылки на музыкальные площадки.</div>'}
