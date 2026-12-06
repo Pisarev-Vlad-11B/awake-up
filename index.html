@@ -95,7 +95,7 @@ async function findYandexTrackCover(title,artist){
  const results=payload?.result?.tracks?.results||[];
  const ranked=results.map(item=>({item,score:Math.max(trackMatchScore(item,title,artist,'title',''),0)+((artist&&(item.artists||[]).some(a=>{const aName=normalizeTrackText(a.name),wanted=normalizeTrackText(artist);return aName===wanted||aName.includes(wanted)||wanted.includes(aName)}))?3:0)})).sort((a,b)=>b.score-a.score);
  const best=ranked[0];
- if(!best||best.score<(artist?5:3))return null;
+ if(!best||best.score<(artist?4:3))return null;
  let cover=best.item.coverUri||best.item.albums?.find(a=>a.coverUri)?.coverUri;
  if(!cover)return null;
  cover=cover.startsWith('//')?'https:'+cover:cover.startsWith('http')?cover:'https://'+cover;
@@ -109,7 +109,7 @@ async function findAppleTrackCover(title,artist){
  const payload=await response.json();
  const ranked=(payload.results||[]).map(item=>({item,score:trackMatchScore(item,title,artist,'trackName','artistName')})).sort((a,b)=>b.score-a.score);
  const best=ranked[0];
- if(!best||best.score<(artist?5:3)||!best.item.artworkUrl100)return null;
+ if(!best||best.score<(artist?4:3)||!best.item.artworkUrl100)return null;
  return best.item.artworkUrl100.replace(/\\d+x\\d+bb(?=\\.)/,'400x400bb');
 }
 async function loadMissingTrackCovers(){
